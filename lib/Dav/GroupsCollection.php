@@ -30,12 +30,14 @@ use Sabre\DAV\Exception\NotFound;
 use Sabre\DAV\Exception\MethodNotAllowed;
 use Sabre\DAV\Exception\Forbidden;
 
+use OCA\CustomGroups\CustomGroupsBackend;
 use OCA\CustomGroups\CustomGroupsDatabaseHandler;
 use OCA\CustomGroups\Search;
 use OCA\CustomGroups\Service\MembershipHelper;
 use Symfony\Component\EventDispatcher\GenericEvent;
 use Sabre\DAV\Exception\Conflict;
 use OCP\IGroupManager;
+use OCP\Share\IManager as IShareManager;
 
 /**
  * Collection of custom groups
@@ -76,6 +78,9 @@ class GroupsCollection implements IExtendedCollection {
 	*/
 	private $dispatcher;
 
+	/** @var IShareManager|null erst beim Anlegen einer Gruppe geholt */
+	private $shareManager;
+
 	/**
 	 * GroupsCollection constructor.
 	 *
@@ -84,21 +89,31 @@ class GroupsCollection implements IExtendedCollection {
 	 * @param MembershipHelper $helper
 	 * @param IConfig $config
 	 * @param string|null $userId
+	 * @param IShareManager|null $shareManager
 	 */
 	public function __construct(
 		IGroupManager $groupManager,
 		CustomGroupsDatabaseHandler $groupsHandler,
 		MembershipHelper $helper,
 		IConfig $config,
-		$userId = null
+		$userId = null,
+		?IShareManager $shareManager = null
 	) {
 		$this->groupManager = $groupManager;
 		$this->groupsHandler = $groupsHandler;
 		$this->helper = $helper;
 		$this->config = $config;
 		$this->userId = $userId;
+		$this->shareManager = $shareManager;
 
 		$this->dispatcher = \OC::$server->getEventDispatcher();
+	}
+
+	private function getShareManager(): IShareManager {
+		if ($this->shareManager === null) {
+			$this->shareManager = \OC::$server->getShareManager();
+		}
+		return $this->shareManager;
 	}
 
 	/**
@@ -117,6 +132,9 @@ class GroupsCollection implements IExtendedCollection {
 			throw new Forbidden('No permission to create groups');
 		}
 
+		// Erreichbar etwa über COPY; dieselben Regeln wie beim Anlegen per MKCOL
+		$this->validateName($name, true);
+
 		$this->createGroup($name, $name);
 	}
 
@@ -131,9 +149,41 @@ class GroupsCollection implements IExtendedCollection {
 			throw new Forbidden('No permission to create groups');
 		}
 
+		$this->validateName($name, true);
+
+		$displayName = $name;
+
+		// can't use handle() here as it's called too late
+		$mutations = $mkCol->getMutations();
+		if (isset($mutations[GroupMembershipCollection::PROPERTY_DISPLAY_NAME])) {
+			$displayName = $mutations[GroupMembershipCollection::PROPERTY_DISPLAY_NAME];
+			// Bisher ungeprüft übernommen: leere, zu lange oder mit Leerzeichen
+			// beginnende Anzeigenamen
+			$this->validateName($displayName, false);
+			$mkCol->setResultCode(GroupMembershipCollection::PROPERTY_DISPLAY_NAME, 202); // accepted
+		}
+
+		$this->createGroup($name, $displayName);
+	}
+
+	/**
+	 * Regeln für den Namen einer neuen Gruppe: ihre Adresse (uri) und ihr
+	 * Anzeigename. Dieselben wie beim Umbenennen
+	 * (GroupMembershipCollection::updateDisplayName).
+	 *
+	 * @param mixed $name
+	 * @param bool $isUri Adresse: zwei Zeichen mit einer Ziffer am Ende sind
+	 * reserviert (die Oberfläche hängt bei Namensgleichheit eine Zahl an)
+	 * @throws ValidationException
+	 */
+	private function validateName($name, $isUri) {
 		/** Group name cannot be empty */
 		if (($name === '') || ($name === null)) {
 			throw new ValidationException('Can not create empty group');
+		}
+
+		if (!\is_string($name)) {
+			throw new ValidationException('The group name must be plain text.');
 		}
 
 		/** Group name must be at least 2 character long */
@@ -149,7 +199,7 @@ class GroupsCollection implements IExtendedCollection {
 		/**
 		 * A special case where index is appended with the group name
 		 */
-		if ((\mb_strlen($name, 'UTF-8') === 2) && \is_numeric($name[1])) {
+		if ($isUri && (\mb_strlen($name, 'UTF-8') === 2) && \is_numeric($name[1])) {
 			throw new ValidationException('The group name should be at least 2 characters long.');
 		}
 
@@ -157,17 +207,6 @@ class GroupsCollection implements IExtendedCollection {
 		if ($name[0] === ' ') {
 			throw new ValidationException('The group name can not start with space');
 		}
-
-		$displayName = $name;
-
-		// can't use handle() here as it's called too late
-		$mutations = $mkCol->getMutations();
-		if (isset($mutations[GroupMembershipCollection::PROPERTY_DISPLAY_NAME])) {
-			$displayName = $mutations[GroupMembershipCollection::PROPERTY_DISPLAY_NAME];
-			$mkCol->setResultCode(GroupMembershipCollection::PROPERTY_DISPLAY_NAME, 202); // accepted
-		}
-
-		$this->createGroup($name, $displayName);
 	}
 
 	/**
@@ -179,6 +218,13 @@ class GroupsCollection implements IExtendedCollection {
 	private function createGroup($name, $displayName) {
 		if (!$this->helper->isGroupDisplayNameAvailable($displayName)) {
 			throw new Conflict("Group with display name \"$displayName\" already exists");
+		}
+
+		if ($this->groupsHandler->getGroupByUri($name) === null) {
+			// Freigaben an eine früher gelöschte Gruppe mit derselben Adresse
+			// gehen nicht an die neue über. Bis 1.0.11 blieben sie stehen, wenn
+			// die Gruppe mit ihrem letzten Mitglied verschwand (Hooks).
+			$this->getShareManager()->groupDeleted(CustomGroupsBackend::GROUP_ID_PREFIX . $name);
 		}
 
 		$groupId = $this->groupsHandler->createGroup($name, $displayName);

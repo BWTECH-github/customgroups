@@ -24,6 +24,7 @@ use OCA\CustomGroups\CustomGroupsDatabaseHandler;
 use OCA\CustomGroups\Service\GuestIntegrationHelper;
 use OCA\CustomGroups\Controller\PageController;
 use OCA\CustomGroups\Service\MembershipHelper;
+use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\IRequest;
 use OCP\IUser;
@@ -80,6 +81,9 @@ class PageControllerTest extends \Test\TestCase {
 	 */
 	private $helper;
 
+	/** @var bool Ergebnis von isUserAdmin() für die Gruppe der Suche */
+	private $isGroupAdmin = true;
+
 	public function setUp(): void {
 		parent::setUp();
 		$this->handler = $this->createMock(CustomGroupsDatabaseHandler::class);
@@ -89,6 +93,10 @@ class PageControllerTest extends \Test\TestCase {
 		$this->groupManager = $this->createMock(IGroupManager::class);
 		$this->guestIntegrationHelper = $this->createMock(GuestIntegrationHelper::class);
 		$this->helper = $this->createMock(MembershipHelper::class);
+		// Die Suche dient dem Hinzufügen und verlangt die Adminrolle in der Gruppe
+		$this->helper->method('isUserAdmin')->willReturnCallback(function () {
+			return $this->isGroupAdmin;
+		});
 
 		$this->pageController = new PageController(
 			'customgroups',
@@ -201,10 +209,13 @@ class PageControllerTest extends \Test\TestCase {
 				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
 				['core', 'shareapi_share_dialog_user_enumeration_group_members', 'no', 'no'],
 			]);
-		$this->config->expects($this->once())
+		$abfragen = [];
+		$this->config->expects($this->exactly(2))
 			->method('getUserValueForUsers')
-			->with('owncloud', 'isGuest', ['user1', 'gast@example.com'])
-			->willReturn(['user1' => '0', 'gast@example.com' => '1']);
+			->willReturnCallback(static function ($app, $key, $uids) use (&$abfragen) {
+				$abfragen[] = [$app, $key, $uids];
+				return $key === 'isGuest' ? ['user1' => '0', 'gast@example.com' => '1'] : [];
+			});
 
 		$this->handler->method('getGroupByUri')->willReturn(['group_id' => 128]);
 		$this->handler->method('getGroupMembers')->willReturn([]);
@@ -216,6 +227,90 @@ class PageControllerTest extends \Test\TestCase {
 			['userId' => 'user1', 'displayName' => 'User One', 'type' => 'user'],
 			['userId' => 'gast@example.com', 'displayName' => 'Gast Eins', 'type' => 'guest'],
 		], $data['results']);
+		// je eine Abfrage für alle Treffer: Vorschlagssperre, Gastkennzeichen
+		self::assertSame([
+			['files_sharing', 'allow_share_dialog_user_enumeration', ['user1', 'gast@example.com']],
+			['owncloud', 'isGuest', ['user1', 'gast@example.com']],
+		], $abfragen);
+	}
+
+	/**
+	 * Wer die Vorschläge in den persönlichen Einstellungen abgeschaltet hat,
+	 * erscheint nicht - gelesen in einer Abfrage für alle Treffer.
+	 */
+	public function testSearchSkipsUsersWithAutoCompleteDisabled(): void {
+		$user1 = $this->makeUser('user1', 'User One');
+		$user2 = $this->makeUser('user2', 'User Two');
+
+		$this->config->method('getAppValue')
+			->willReturnMap([
+				['core', 'shareapi_only_share_with_group_members', 'no', 'no'],
+				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
+				['core', 'shareapi_share_dialog_user_enumeration_group_members', 'no', 'no'],
+			]);
+		$this->config->expects($this->never())->method('getUserValue');
+		$this->config->method('getUserValueForUsers')
+			->willReturnCallback(static function ($app, $key, $uids) {
+				return $key === 'allow_share_dialog_user_enumeration' ? ['user2' => 'no'] : [];
+			});
+
+		$this->handler->method('getGroupByUri')->willReturn(['group_id' => 128]);
+		$this->handler->method('getGroupMembers')->willReturn([]);
+		$this->userManager->method('find')->willReturn([$user1, $user2]);
+
+		$data = $this->pageController->searchUsers('group1', 'us', 200)->getData();
+
+		self::assertEquals([
+			['userId' => 'user1', 'displayName' => 'User One', 'type' => 'user'],
+		], $data['results']);
+	}
+
+	public function limitProvider(): array {
+		return [
+			'riesig' => [1000000, 200],
+			'als Text' => ['50', 50],
+			'negativ (sonst unbegrenzt)' => [-1, 1],
+			'null' => [0, 1],
+		];
+	}
+
+	/**
+	 * Die Trefferzahl ist auf das begrenzt, was die Oberfläche anfragt (200).
+	 *
+	 * @dataProvider limitProvider
+	 */
+	public function testSearchLimitIsBounded($limit, int $expected): void {
+		$this->config->method('getAppValue')
+			->willReturnMap([
+				['core', 'shareapi_only_share_with_group_members', 'no', 'no'],
+				['core', 'shareapi_allow_share_dialog_user_enumeration', 'yes', 'yes'],
+				['core', 'shareapi_share_dialog_user_enumeration_group_members', 'no', 'no'],
+			]);
+		$this->handler->method('getGroupByUri')->willReturn(['group_id' => 128]);
+		$this->handler->method('getGroupMembers')->willReturn([]);
+		$this->userManager->expects($this->once())
+			->method('find')
+			->with('us', $expected, 0)
+			->willReturn([]);
+
+		$this->pageController->searchUsers('group1', 'us', $limit);
+	}
+
+	/**
+	 * Nur Gruppenadmins suchen neue Mitglieder. Sonst verriet die Suche die
+	 * Mitglieder fremder Gruppen (sie lässt vorhandene Mitglieder weg).
+	 */
+	public function testSearchRequiresGroupAdmin(): void {
+		$this->isGroupAdmin = false;
+		$this->handler->method('getGroupByUri')->with('fremd')->willReturn(['group_id' => 128]);
+		$this->handler->expects($this->never())->method('getGroupMembers');
+		$this->userManager->expects($this->never())->method('find');
+		$this->groupManager->expects($this->never())->method('findUsersInGroup');
+
+		$response = $this->pageController->searchUsers('fremd', 'anna', 200);
+
+		self::assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+		self::assertArrayNotHasKey('results', $response->getData());
 	}
 
 	public function testSearchAllUsersLimit(): void {

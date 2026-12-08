@@ -56,6 +56,9 @@ class UsersCollectionTest extends \Test\TestCase {
 	 */
 	private $groupManager;
 
+	/** @var IConfig|\PHPUnit\Framework\MockObject\MockObject */
+	private $config;
+
 	public function setUp(): void {
 		parent::setUp();
 		$handler = $this->createMock(CustomGroupsDatabaseHandler::class);
@@ -68,7 +71,8 @@ class UsersCollectionTest extends \Test\TestCase {
 		$user->method('getUID')->willReturn(self::USER);
 		$userSession->method('getUser')->willReturn($user);
 
-		$config = $this->createMock(IConfig::class);
+		$this->config = $this->createMock(IConfig::class);
+		$config = $this->config;
 		$this->guestIntegrationHelper = $this->createMock(GuestIntegrationHelper::class);
 
 		$helper = new MembershipHelper(
@@ -130,6 +134,31 @@ class UsersCollectionTest extends \Test\TestCase {
 		$membershipCollection = $this->collection->getChild('another');
 		self::assertInstanceOf(GroupsCollection::class, $membershipCollection);
 		self::assertEquals('another', $membershipCollection->getName());
+	}
+
+	/**
+	 * Mit customgroups.disallow-admin-access-all sieht ein Administrator nur
+	 * die eigenen Gruppen - auch nicht über /customgroups/users/<uid>.
+	 */
+	public function testGetAnotherUserAsAdminWhenAdminAccessIsDisallowed(): void {
+		$this->groupManager->method('isAdmin')->with(self::USER)->willReturn(true);
+		$this->config->method('getSystemValue')
+			->with('customgroups.disallow-admin-access-all', false)
+			->willReturn(true);
+
+		$this->expectException(\Sabre\DAV\Exception\Forbidden::class);
+		$this->collection->getChild('another');
+	}
+
+	public function testGetCurrentUserAsAdminWhenAdminAccessIsDisallowed(): void {
+		$this->groupManager->method('isAdmin')->with(self::USER)->willReturn(true);
+		$this->config->method('getSystemValue')
+			->with('customgroups.disallow-admin-access-all', false)
+			->willReturn(true);
+
+		$membershipCollection = $this->collection->getChild(self::USER);
+		self::assertEquals(self::USER, $membershipCollection->getName());
+		self::assertFalse($this->collection->childExists('another'));
 	}
 
 	public function testUserExistsCurrent(): void {

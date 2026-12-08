@@ -22,7 +22,20 @@
 
 namespace OCA\CustomGroups;
 
+use OCP\IGroupManager;
+
 class Hooks {
+	/** @var CustomGroupsDatabaseHandler */
+	private $handler;
+
+	/** @var IGroupManager */
+	private $groupManager;
+
+	public function __construct(CustomGroupsDatabaseHandler $handler, IGroupManager $groupManager) {
+		$this->handler = $handler;
+		$this->groupManager = $groupManager;
+	}
+
 	public static function register(): void {
 		\OCP\Util::connectHook(
 			'OC_User',
@@ -33,14 +46,46 @@ class Hooks {
 	}
 
 	public static function userDelete($params) {
-		$customGroupsDbHandler = \OC::$server->query(CustomGroupsDatabaseHandler::class);
-		foreach ($customGroupsDbHandler->getUserMemberships($params['uid'], null) as $customGroup) {
-			$members = $customGroupsDbHandler->getGroupMembers($customGroup['group_id']);
-			if (\count($members) === 1 && $members[0]['user_id'] === $params['uid']) {
+		$hooks = new self(
+			\OC::$server->query(CustomGroupsDatabaseHandler::class),
+			\OC::$server->getGroupManager()
+		);
+		$hooks->removeDeletedUser($params['uid']);
+	}
+
+	/**
+	 * Entfernt ein gelöschtes Konto aus allen Gruppen. War es das letzte
+	 * Mitglied, verschwindet die Gruppe mit.
+	 *
+	 * @param string $uid
+	 */
+	public function removeDeletedUser($uid) {
+		foreach ($this->handler->getUserMemberships($uid, null) as $customGroup) {
+			// Zwei Einträge genügen, um „einziges Mitglied“ zu erkennen
+			$members = $this->handler->getGroupMembers($customGroup['group_id'], new Search(null, 0, 2));
+			if (\count($members) === 1 && $members[0]['user_id'] === $uid) {
 				// removing custom group as deleted user is the only member/admin left
-				$customGroupsDbHandler->deleteGroup($customGroup['group_id']);
+				$this->deleteGroup($customGroup);
 			}
-			$customGroupsDbHandler->removeFromGroup($params['uid'], $customGroup['group_id']);
+			$this->handler->removeFromGroup($uid, $customGroup['group_id']);
 		}
+	}
+
+	/**
+	 * Löscht die Gruppe über den Kern wie das Löschen per WebDAV: Erst dessen
+	 * post_deleteGroup entfernt die Freigaben an die Gruppe. Direkt in der
+	 * Datenbank gelöscht, blieben sie stehen und gingen an die nächste Gruppe
+	 * mit derselben Adresse (gid customgroup_<uri>).
+	 *
+	 * @param array $customGroup Mitgliedschaft samt uri der Gruppe
+	 */
+	private function deleteGroup(array $customGroup) {
+		$group = $this->groupManager->get(CustomGroupsBackend::GROUP_ID_PREFIX . $customGroup['uri']);
+		if ($group !== null) {
+			$group->delete();
+			return;
+		}
+		// Ohne angemeldete Gruppenquelle kennt der Kern die Gruppe nicht
+		$this->handler->deleteGroup($customGroup['group_id']);
 	}
 }

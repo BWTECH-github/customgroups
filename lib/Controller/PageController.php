@@ -36,6 +36,9 @@ use OCP\IGroupManager;
 use OCP\IUserManager;
 
 class PageController extends Controller {
+	/** Größte Trefferzahl der Mitgliedersuche; so viele fragt die Oberfläche an */
+	public const MAX_SEARCH_LIMIT = 200;
+
 	/**
 	 * @var CustomGroupsDatabaseHandler
 	 */
@@ -218,6 +221,15 @@ class PageController extends Controller {
 		// loop until the $totalResults reaches $limit size or no more results exist
 		do {
 			$results = $this->userManager->find($pattern, $internalLimit, $internalOffset);
+			// Abgeschaltete Vorschläge (persönliche Einstellung) in einer Abfrage
+			// je 50 Treffer statt einer je Treffer
+			$autoCompleteSettings = $results === [] ? [] : $this->config->getUserValueForUsers(
+				'files_sharing',
+				'allow_share_dialog_user_enumeration',
+				\array_map(static function (IUser $user) {
+					return $user->getUID();
+				}, $results)
+			);
 			foreach ($results as $result) {
 				if ($totalResultCount >= $limit) {
 					break;
@@ -234,13 +246,7 @@ class PageController extends Controller {
 				}
 								
 				// skip if user disabled autocompletion
-				$userAutoCompleteEnabled = $this->config->getUserValue(
-					$result->getUID(),
-					'files_sharing',
-					'allow_share_dialog_user_enumeration',
-					'yes'
-				);
-				if ($userAutoCompleteEnabled === 'no') {
+				if (($autoCompleteSettings[$result->getUID()] ?? 'yes') === 'no') {
 					continue;
 				}
 
@@ -258,7 +264,12 @@ class PageController extends Controller {
 	 * @NoCSRFRequired
 	 * @NoAdminRequired
 	 */
-	public function searchUsers($group, $pattern, $limit = 200) {
+	public function searchUsers($group, $pattern, $limit = self::MAX_SEARCH_LIMIT) {
+		// Höchstens so viele Treffer, wie die Oberfläche anfragt. Ohne Grenze
+		// ließ sich mit limit=1000000 (oder negativ: unbegrenzt) jede Suche
+		// über alle Konten und je Treffer weitere Abfragen ausdehnen.
+		$limit = \max(1, \min((int)$limit, self::MAX_SEARCH_LIMIT));
+
 		$shareWithGroupOnly = $this->config->getAppValue('core', 'shareapi_only_share_with_group_members', 'no') === 'yes';
 		$shareeEnumeration = $this->config->getAppValue('core', 'shareapi_allow_share_dialog_user_enumeration', 'yes') === 'yes';
 		if ($shareeEnumeration) {
@@ -276,6 +287,18 @@ class PageController extends Controller {
 					'message' => "Group with uri \"$group\" not found"
 				],
 				Http::STATUS_NOT_FOUND
+			);
+		}
+
+		// Die Suche dient dem Hinzufügen, das nur Gruppenadmins dürfen. Ohne
+		// diese Prüfung verriet sie jedem die Mitglieder fremder Gruppen: Sie
+		// lässt vorhandene Mitglieder aus der Trefferliste weg.
+		if (!$this->helper->isUserAdmin($groupInfo['group_id'])) {
+			return new DataResponse(
+				[
+					'message' => "No permission to add members to group \"$group\""
+				],
+				Http::STATUS_FORBIDDEN
 			);
 		}
 

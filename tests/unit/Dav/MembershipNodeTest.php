@@ -478,6 +478,36 @@ class MembershipNodeTest extends \Test\TestCase {
 		self::assertSame($propValue, $props[$propName]);
 	}
 
+	/**
+	 * Die Mitgliederliste liefert das Gastkennzeichen gebündelt mit; der
+	 * Knoten fragt dann nicht je Mitglied nach.
+	 */
+	public function testGetPropertiesUsesPreloadedGuestFlag(): void {
+		$node = new MembershipNode(
+			['group_id' => 1, 'user_id' => self::NODE_USER, 'role' => 0, 'is_guest' => true],
+			self::NODE_USER,
+			['group_id' => 1, 'uri' => 'group1', 'display_name' => 'Group One'],
+			$this->handler,
+			$this->helper
+		);
+		$this->config->expects($this->never())->method('getUserValue');
+
+		$props = $node->getProperties([MembershipNode::PROPERTY_USER_TYPE_INFO]);
+		self::assertSame('guest', $props[MembershipNode::PROPERTY_USER_TYPE_INFO]);
+	}
+
+	/**
+	 * Eine verwaiste Mitgliedschaft (Konto gelöscht, während die App aus war)
+	 * zeigt die Kennung - ohne ein Gastkonto anzulegen und einzuladen.
+	 */
+	public function testDisplayNameOfOrphanedMemberCreatesNoGuest(): void {
+		$this->userManager->method('get')->with(self::NODE_USER)->willReturn(null);
+		$this->guestIntegrationHelper->expects($this->never())->method('createGuest');
+
+		$props = $this->node->getProperties([MembershipNode::PROPERTY_USER_DISPLAY_NAME]);
+		self::assertSame(self::NODE_USER, $props[MembershipNode::PROPERTY_USER_DISPLAY_NAME]);
+	}
+
 	public function adminSetFlagProvider(): array {
 		return [
 			// admin can change flag for others

@@ -680,6 +680,31 @@ class GroupMembershipCollectionTest extends \Test\TestCase {
 	}
 
 	/**
+	 * Gastkennzeichen der Mitgliederliste: eine gebündelte Abfrage statt einer
+	 * je Mitglied.
+	 */
+	public function testGetMembersLoadsGuestFlagsAtOnce(): void {
+		$this->setCurrentUserMemberInfo(['group_id' => 1, 'user_id' => self::CURRENT_USER, 'role' => CustomGroupsDatabaseHandler::ROLE_MEMBER]);
+		$this->config->method('getSystemValue')->willReturn(false);
+		$this->handler->method('getGroupMembers')
+			->willReturn([
+				['group_id' => 1, 'user_id' => self::NODE_USER, 'role' => CustomGroupsDatabaseHandler::ROLE_ADMIN],
+				['group_id' => 1, 'user_id' => 'gast@example.com', 'role' => CustomGroupsDatabaseHandler::ROLE_MEMBER],
+			]);
+		$this->config->expects($this->once())
+			->method('getUserValueForUsers')
+			->with('owncloud', 'isGuest', [self::NODE_USER, 'gast@example.com'])
+			->willReturn(['gast@example.com' => '1']);
+		$this->config->expects($this->never())->method('getUserValue');
+
+		$typen = \array_map(static function (MembershipNode $node) {
+			return $node->getProperties([MembershipNode::PROPERTY_USER_TYPE_INFO])[MembershipNode::PROPERTY_USER_TYPE_INFO];
+		}, $this->node->getChildren());
+
+		self::assertSame(['user', 'guest'], $typen);
+	}
+
+	/**
 	 */
 	public function testGetMembersAsNonMember(): void {
 		$this->expectException(\Sabre\DAV\Exception\Forbidden::class);

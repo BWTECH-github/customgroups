@@ -34,6 +34,7 @@ use OCA\CustomGroups\Search;
 use OCP\IURLGenerator;
 use OCP\Notification\IManager;
 use OCP\IConfig;
+use OCP\Share\IManager as IShareManager;
 use Symfony\Component\EventDispatcher\GenericEvent;
 use Sabre\DAV\MkCol;
 use Test\Traits\UserTrait;
@@ -77,6 +78,9 @@ class GroupsCollectionTest extends \Test\TestCase {
 	 */
 	private $config;
 
+	/** @var IShareManager|\PHPUnit\Framework\MockObject\MockObject */
+	private $shareManager;
+
 	public function setUp(): void {
 		parent::setUp();
 		$this->handler = $this->createMock(CustomGroupsDatabaseHandler::class);
@@ -114,11 +118,14 @@ class GroupsCollectionTest extends \Test\TestCase {
 		// Nicht-Admins, dessen Sitzungs-Mock keinen Benutzer kennt.
 		$adminGroupManager = $this->createMock(IGroupManager::class);
 		$adminGroupManager->method('isAdmin')->with('user1')->willReturn(true);
+		$this->shareManager = $this->createMock(IShareManager::class);
 		$this->collection = new GroupsCollection(
 			$adminGroupManager,
 			$this->handler,
 			$this->helper,
-			$this->config
+			$this->config,
+			null,
+			$this->shareManager
 		);
 	}
 
@@ -393,6 +400,115 @@ class GroupsCollectionTest extends \Test\TestCase {
 			->with('user1', 1, true);
 
 		$this->collection->createDirectory('group1');
+	}
+
+	/**
+	 * Freigaben an eine früher gelöschte Gruppe mit derselben Adresse gehen
+	 * nicht an die neue Gruppe über.
+	 */
+	public function testCreateGroupRemovesOrphanedSharesOfTheSameUri(): void {
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('user1');
+		$this->userSession->method('getUser')->willReturn($user);
+
+		$this->handler->method('getGroupByUri')->with('group1')->willReturn(null);
+		$this->shareManager->expects($this->once())
+			->method('groupDeleted')
+			->with('customgroup_group1');
+		$this->handler->expects($this->once())
+			->method('createGroup')
+			->with('group1', 'Group One')
+			->willReturn(1);
+
+		$mkCol = new MkCol([], [
+			GroupMembershipCollection::PROPERTY_DISPLAY_NAME => 'Group One'
+		]);
+		$this->collection->createExtendedCollection('group1', $mkCol);
+	}
+
+	public function testCreateGroupKeepsSharesOfAnExistingGroup(): void {
+		$this->expectException(\Sabre\DAV\Exception\MethodNotAllowed::class);
+
+		$this->handler->method('getGroupByUri')
+			->with('group1')
+			->willReturn(['group_id' => 1, 'uri' => 'group1', 'display_name' => 'group1']);
+		$this->shareManager->expects($this->never())->method('groupDeleted');
+		$this->handler->method('createGroup')->willReturn(null);
+
+		$this->collection->createDirectory('group1');
+	}
+
+	public function providesInvalidDisplayName(): array {
+		return [
+			'leer' => [''],
+			'beginnt mit Leerzeichen' => [' Gruppe'],
+			'ein Zeichen' => ['x'],
+			'ein Zeichen, Mehrbyte' => ['á'],
+			'länger als 64 Zeichen' => [\str_repeat('g', 65)],
+			'kein Text' => [['{http://owncloud.org/ns}x' => 'y']],
+		];
+	}
+
+	/**
+	 * Der Anzeigename aus dem MKCOL-Körper folgt denselben Regeln wie beim
+	 * Umbenennen; bisher wurde er ungeprüft übernommen.
+	 *
+	 * @dataProvider providesInvalidDisplayName
+	 */
+	public function testCreateGroupValidatesDisplayName($displayName): void {
+		$this->handler->expects($this->never())->method('createGroup');
+		$this->shareManager->expects($this->never())->method('groupDeleted');
+
+		$mkCol = new MkCol([], [
+			GroupMembershipCollection::PROPERTY_DISPLAY_NAME => $displayName
+		]);
+		try {
+			$this->collection->createExtendedCollection('group1', $mkCol);
+			self::fail('Anzeigename hätte abgelehnt werden müssen');
+		} catch (ValidationException $e) {
+			self::assertSame(422, $e->getHTTPCode());
+		}
+	}
+
+	/**
+	 * Zwei Zeichen mit Ziffer sind nur als Adresse reserviert, als Anzeigename
+	 * gültig.
+	 */
+	public function testCreateGroupAcceptsShortDisplayNameWithDigit(): void {
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('user1');
+		$this->userSession->method('getUser')->willReturn($user);
+
+		$this->handler->expects($this->once())
+			->method('createGroup')
+			->with('gruppe-a1', 'A1')
+			->willReturn(1);
+
+		$mkCol = new MkCol([], [
+			GroupMembershipCollection::PROPERTY_DISPLAY_NAME => 'A1'
+		]);
+		$this->collection->createExtendedCollection('gruppe-a1', $mkCol);
+	}
+
+	public function providesInvalidUri(): array {
+		return [
+			'beginnt mit Leerzeichen' => [' abc'],
+			'ein Zeichen' => ['a'],
+			'Zeichen und Ziffer' => ['a1'],
+			'länger als 64 Zeichen' => [\str_repeat('g', 65)],
+		];
+	}
+
+	/**
+	 * Auch der Weg ohne MKCOL-Körper (etwa COPY) prüft den Namen.
+	 *
+	 * @dataProvider providesInvalidUri
+	 */
+	public function testCreateDirectoryValidatesName(string $name): void {
+		$this->expectException(ValidationException::class);
+		$this->handler->expects($this->never())->method('createGroup');
+
+		$this->collection->createDirectory($name);
 	}
 
 	public function testGetGroup(): void {

@@ -194,7 +194,9 @@ class GroupMembershipCollection implements \Sabre\DAV\ICollection, \Sabre\DAV\IP
 		}
 
 		// check if the user name actually exists
-		$user = $this->helper->getUser($userId);
+		// Bei aktiver Gäste-App entsteht hier ein Gastkonto samt Einladung -
+		// nur beim Hinzufügen, nie beim Lesen
+		$user = $this->helper->getUserOrCreateGuest($userId);
 		// not existing user or mismatch user casing
 		if ($user === null || $userId !== $user->getUID()) {
 			throw new PreconditionFailed("The user \"$userId\" does not exist");
@@ -267,7 +269,10 @@ class GroupMembershipCollection implements \Sabre\DAV\ICollection, \Sabre\DAV\IP
 			throw new Forbidden("No permission to list members of group \"$groupId\"");
 		}
 		$members = $this->groupsHandler->getGroupMembers($groupId, $search);
-		return \array_map(function ($memberInfo) {
+		// Gastkennzeichen aller Mitglieder gebündelt statt einer Abfrage je Mitglied
+		$guests = $this->helper->getGuests(\array_column($members, 'user_id'));
+		return \array_map(function ($memberInfo) use ($guests) {
+			$memberInfo['is_guest'] = isset($guests[$memberInfo['user_id']]);
 			return $this->createCustomGroupMemberNode($memberInfo);
 		}, $members);
 	}

@@ -38,14 +38,19 @@ In der Verwaltung unter "Teilen":
 | Schalter | App-Wert | Wirkung |
 | --- | --- | --- |
 | Nur Gruppen-Administratoren dürfen benutzerdefinierte Gruppen erstellen | `only_subadmin_can_create` | Anlegen nur für Administratoren und Gruppen-Administratoren |
-| Mehrere Gruppen mit demselben Namen erlauben | `allow_duplicate_names` | gleiche Anzeigenamen für verschiedene Gruppen zulassen |
+| Mehrere Gruppen mit demselben Namen erlauben | `allow_duplicate_names` | gleiche Anzeigenamen für verschiedene Gruppen zulassen, auch die Namen von Gruppen aus der Benutzerverwaltung oder LDAP |
+
+Ohne diesen Schalter darf eine neue oder umbenannte Gruppe weder wie eine
+andere benutzerdefinierte Gruppe noch wie eine Gruppe aus der Benutzerverwaltung
+oder LDAP heißen (Groß-/Kleinschreibung egal). Gäste legen keine Gruppen an.
 
 In `config.php`:
 
 ```php
 // Administratoren sehen und bearbeiten nur Gruppen, in denen sie Mitglied sind
 'customgroups.disallow-admin-access-all' => true,
-// Mitglieder dieser Gruppen sehen den Abschnitt in den persönlichen Einstellungen nicht
+// Mitglieder dieser Gruppen sehen den Abschnitt in den persönlichen
+// Einstellungen nicht und legen keine Gruppen an
 'customgroups.disallowed-groups' => ['extern'],
 ```
 

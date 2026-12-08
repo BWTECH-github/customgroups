@@ -229,11 +229,14 @@ class MembershipNode implements \Sabre\DAV\INode, \Sabre\DAV\IProperties {
 			$result[self::PROPERTY_USER_ID] = $this->memberInfo['user_id'];
 		}
 		if ($properties === null || \in_array(self::PROPERTY_USER_TYPE_INFO, $properties, true)) {
-			$result[self::PROPERTY_USER_TYPE_INFO] = $this->helper->isGuest($this->getUserId()) ? 'guest' : 'user';
+			// Die Mitgliederliste liefert das Gastkennzeichen gebündelt mit
+			$isGuest = $this->memberInfo['is_guest'] ?? $this->helper->isGuest($this->getUserId());
+			$result[self::PROPERTY_USER_TYPE_INFO] = $isGuest ? 'guest' : 'user';
 		}
 		if ($properties === null || \in_array(self::PROPERTY_USER_DISPLAY_NAME, $properties, true)) {
 			// FIXME: extremely inefficient as it will query the display name
 			// for each user individually
+			// getUser() legt für eine verwaiste Mitgliedschaft kein Gastkonto an
 			$user = $this->helper->getUser($this->memberInfo['user_id']);
 			if ($user !== null) {
 				$result[self::PROPERTY_USER_DISPLAY_NAME] = $user->getDisplayName();

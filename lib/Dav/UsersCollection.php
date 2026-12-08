@@ -105,8 +105,13 @@ class UsersCollection implements ICollection {
 	 */
 	public function getChild($name) {
 		// users can only query their own memberships
-		// but the server admin can query membership of any user
-		if ($name === $this->helper->getUserId() || $this->helper->isUserSuperAdmin()) {
+		// but the server admin can query membership of any user - außer
+		// customgroups.disallow-admin-access-all beschränkt Administratoren auf
+		// die eigenen Gruppen; sonst lieferte /users/<uid> die Zuordnung aller
+		if ($name === $this->helper->getUserId()
+			|| ($this->helper->isUserSuperAdmin()
+				&& !$this->config->getSystemValue('customgroups.disallow-admin-access-all', false))
+		) {
 			return new GroupsCollection(
 				$this->groupManager,
 				$this->groupsHandler,

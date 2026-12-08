@@ -147,11 +147,26 @@ class MembershipHelper {
 	/**
 	 * Returns the user object for a given user id
 	 *
+	 * Ohne Seiteneffekte: Ein fehlendes Konto bleibt fehlend. Früher legte
+	 * schon das Lesen einer Mitgliederliste mit einer verwaisten Mitgliedschaft
+	 * ein Gastkonto an und verschickte die Einladung.
+	 *
 	 * @param string $userId user id
 	 * @return IUser|null user object or null if user does not exist
 	 */
 	public function getUser($userId) {
-		$user = $this->userManager->get($userId);
+		return $this->userManager->get($userId);
+	}
+
+	/**
+	 * Konto zur Kennung; fehlt es und ist die Gäste-App aktiv, entsteht ein
+	 * Gastkonto samt Einladung. Nur für das Hinzufügen eines Mitglieds.
+	 *
+	 * @param string $userId user id
+	 * @return IUser|null user object or null if user does not exist
+	 */
+	public function getUserOrCreateGuest($userId) {
+		$user = $this->getUser($userId);
 		if (!$user && \OC::$server->getAppManager()->isEnabledForUser('guests')) {
 			return $this->guestIntegrationHelper->createGuest($userId);
 		}
@@ -332,6 +347,14 @@ class MembershipHelper {
 	 * @return bool true if allowed, false otherwise
 	 */
 	public function canCreateGroups() {
+		// Gäste und Mitglieder der Gruppen aus customgroups.disallowed-groups
+		// legen keine Gruppen an. Bisher blendete die Einstellung nur den
+		// Abschnitt aus, per WebDAV ging das Anlegen weiter.
+		$user = $this->userSession->getUser();
+		if ($user !== null && ($this->isGuest($user->getUID()) || $this->isInDisallowedGroup($user->getUID()))) {
+			return false;
+		}
+
 		$restrictToSubadmins = $this->config->getAppValue('customgroups', 'only_subadmin_can_create', 'false') === 'true';
 
 		// if the restriction is set, only admins or subadmins are allowed to create, not regular users
@@ -380,8 +403,53 @@ class MembershipHelper {
 		}
 
 		$groups = $this->groupsHandler->getGroupsByDisplayName($displayName);
+		if (!empty($groups)) {
+			return false;
+		}
 
-		return empty($groups);
+		return !$this->isNameOfOtherGroup((string)$displayName);
+	}
+
+	/**
+	 * Trägt eine Gruppe der übrigen Gruppenquellen (Datenbank, LDAP …) diesen
+	 * Namen? Im Freigabedialog stünden sonst zwei gleich benannte Gruppen
+	 * nebeneinander, und wer die falsche wählt, gibt an die selbst angelegte
+	 * Gruppe frei.
+	 *
+	 * @param string $displayName
+	 * @return bool
+	 */
+	private function isNameOfOtherGroup(string $displayName): bool {
+		$name = \mb_strtolower($displayName, 'UTF-8');
+		// Bereich null: Die benutzerdefinierten Gruppen sind nur im Bereich
+		// 'sharing' sichtbar und hier nicht dabei
+		foreach ($this->groupManager->search($displayName, null, null, null) ?: [] as $group) {
+			if (\mb_strtolower((string)$group->getGID(), 'UTF-8') === $name
+				|| \mb_strtolower((string)$group->getDisplayName(), 'UTF-8') === $name
+			) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Gehört das Konto zu einer Gruppe aus customgroups.disallowed-groups?
+	 *
+	 * @param string $userId
+	 * @return bool
+	 */
+	private function isInDisallowedGroup(string $userId): bool {
+		$disallowedGroups = $this->config->getSystemValue('customgroups.disallowed-groups', null);
+		if (!\is_array($disallowedGroups)) {
+			return false;
+		}
+		foreach ($disallowedGroups as $disallowedGroup) {
+			if ($this->groupManager->isInGroup($userId, (string)$disallowedGroup)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public function isGuest(string $userId): bool {
@@ -391,5 +459,25 @@ class MembershipHelper {
 			'isGuest',
 			false
 		);
+	}
+
+	/**
+	 * Welche dieser Konten sind Gäste? Eine Abfrage je 50 Konten statt einer
+	 * je Konto.
+	 *
+	 * @param string[] $userIds
+	 * @return array<string, bool> Konto => Gast, nur für Gäste
+	 */
+	public function getGuests(array $userIds): array {
+		if ($userIds === []) {
+			return [];
+		}
+		$guests = [];
+		foreach ($this->config->getUserValueForUsers('owncloud', 'isGuest', $userIds) ?: [] as $userId => $value) {
+			if ((bool)$value) {
+				$guests[(string)$userId] = true;
+			}
+		}
+		return $guests;
 	}
 }

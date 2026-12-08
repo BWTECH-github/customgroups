@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
+## [1.0.13] - 2026-12-08
+
+### Sicherheit
+- Wird das letzte Mitglied einer Gruppe als Konto gelöscht, verschwindet die Gruppe jetzt über den Kern und mit ihr die Freigaben an sie. Bisher blieben diese Freigaben stehen und gingen an die nächste Gruppe mit demselben Namen über: Wer sie neu anlegte, sah die alten Dateien und Ordner. Beim Anlegen einer Gruppe werden solche verwaisten Freigaben an denselben Namen entfernt.
+- Eine benutzerdefinierte Gruppe darf nicht mehr wie eine Gruppe aus der Benutzerverwaltung oder LDAP heißen, auch nicht in anderer Groß-/Kleinschreibung. Im Freigabedialog standen sonst zwei gleich benannte Gruppen, und wer die falsche wählte, gab an die selbst angelegte Gruppe frei. Mit „Mehrere Gruppen mit demselben Namen erlauben“ bleibt es wie bisher; vorhandene Gruppen bleiben unverändert.
+- Die Mitgliedersuche beim Hinzufügen antwortet nur noch denen, die auch hinzufügen dürfen (Gruppenbesitzer, Administratoren), und liefert höchstens 200 Treffer. Bisher verriet sie auch Nichtmitgliedern, wer in einer fremden Gruppe ist, und ließ sich mit einer beliebig großen Trefferzahl zu sehr vielen Datenbankabfragen treiben.
+- Gäste und Mitglieder der Gruppen aus `customgroups.disallowed-groups` legen keine Gruppen mehr an, auch nicht per WebDAV. Bisher blendete die Einstellung nur den Abschnitt in den Einstellungen aus.
+- Mit `customgroups.disallow-admin-access-all` sehen Administratoren auch unter `remote.php/dav/customgroups/users/<benutzer>/` nur noch ihre eigenen Mitgliedschaften. Bisher ließ sich dort die Zuordnung aller Gruppen abrufen.
+- Das Anzeigen der Mitgliederliste legt kein Gastkonto mehr an und verschickt keine Einladung, wenn eine Mitgliedschaft auf ein gelöschtes Konto zeigt. Gäste entstehen nur noch beim Hinzufügen eines Mitglieds.
+
+### Behoben
+- Ein beim Anlegen per WebDAV mitgeschickter Anzeigename wird geprüft wie beim Umbenennen: nicht leer, 2 bis 64 Zeichen, kein Leerzeichen am Anfang. Dieselben Regeln gelten für Gruppen, die ohne Anzeigename entstehen (etwa per COPY).
+- Weniger Datenbankabfragen: Die Mitgliederliste liest die Gastkennzeichen und die Mitgliedersuche die persönliche Vorschlagssperre gebündelt statt einzeln je Konto.
+
 ## [1.0.11] - 2026-11-25
 
 ### Behoben

@@ -132,6 +132,29 @@ class MembershipHelperTest extends \Test\TestCase {
 		self::assertEquals($user, $this->helper->getUser('anotheruser'));
 	}
 
+	/**
+	 * Lesen legt keine Konten an: Für eine verwaiste Mitgliedschaft entstand
+	 * sonst schon beim Anzeigen der Mitgliederliste ein Gastkonto samt
+	 * Einladung.
+	 */
+	public function testGetUserDoesNotCreateGuest(): void {
+		$this->userManager->expects($this->once())
+			->method('get')
+			->with('ehemalig@example.com')
+			->willReturn(null);
+		$this->guestIntegrationHelper->expects($this->never())->method('createGuest');
+
+		self::assertNull($this->helper->getUser('ehemalig@example.com'));
+	}
+
+	public function testGetUserOrCreateGuestReturnsExistingUser(): void {
+		$user = $this->createMock(IUser::class);
+		$this->userManager->method('get')->with('anotheruser')->willReturn($user);
+		$this->guestIntegrationHelper->expects($this->never())->method('createGuest');
+
+		self::assertSame($user, $this->helper->getUserOrCreateGuest('anotheruser'));
+	}
+
 	public function isUserAdminDataProvider(): array {
 		return [
 			// regular member
@@ -441,6 +464,44 @@ class MembershipHelperTest extends \Test\TestCase {
 		self::assertEquals($expectedResult, $this->helper->canCreateGroups());
 	}
 
+	public function testCanCreateGroupsFalseForGuest(): void {
+		$this->config->method('getUserValue')
+			->with(self::CURRENT_USER, 'owncloud', 'isGuest', false)
+			->willReturn('1');
+		$this->config->method('getAppValue')->willReturn('false');
+
+		self::assertFalse($this->helper->canCreateGroups());
+	}
+
+	public function disallowedGroupsProvider(): array {
+		return [
+			'Mitglied einer gesperrten Gruppe' => [['extern', 'praktikum'], ['praktikum'], false],
+			'in keiner gesperrten Gruppe' => [['extern'], ['lehrer'], true],
+			'keine Einstellung' => [null, ['extern'], true],
+		];
+	}
+
+	/**
+	 * customgroups.disallowed-groups sperrt das Anlegen, nicht nur den
+	 * Abschnitt in den Einstellungen.
+	 *
+	 * @dataProvider disallowedGroupsProvider
+	 */
+	public function testCanCreateGroupsHonoursDisallowedGroups($disallowed, array $memberOf, bool $expected): void {
+		$this->config->method('getSystemValue')
+			->with('customgroups.disallowed-groups', null)
+			->willReturn($disallowed);
+		$this->config->method('getAppValue')
+			->with('customgroups', 'only_subadmin_can_create', 'false')
+			->willReturn('false');
+		$this->groupManager->method('isInGroup')
+			->willReturnCallback(static function ($userId, $gid) use ($memberOf) {
+				return $userId === self::CURRENT_USER && \in_array($gid, $memberOf, true);
+			});
+
+		self::assertSame($expected, $this->helper->canCreateGroups());
+	}
+
 	public function testIsGroupDisplayNameAvailableWhenDuplicatesAreAllowed(): void {
 		$this->config->expects($this->once())
 			->method('getAppValue')
@@ -449,8 +510,55 @@ class MembershipHelperTest extends \Test\TestCase {
 
 		$this->handler->expects($this->never())
 			->method('getGroupsByDisplayName');
+		$this->groupManager->expects($this->never())
+			->method('search');
 
 		self::assertTrue($this->helper->isGroupDisplayNameAvailable('test'));
+	}
+
+	private function makeGroup(string $gid, string $displayName) {
+		$group = $this->createMock(\OCP\IGroup::class);
+		$group->method('getGID')->willReturn($gid);
+		$group->method('getDisplayName')->willReturn($displayName);
+		return $group;
+	}
+
+	public function otherGroupNameProvider(): array {
+		return [
+			'gleicher Anzeigename' => ['Geschäftsführung', 'gf', 'Geschäftsführung', false],
+			'andere Schreibweise' => ['GESCHÄFTSFÜHRUNG', 'gf', 'Geschäftsführung', false],
+			'gleiche Gruppenkennung' => ['marketing', 'Marketing', 'Abteilung Marketing', false],
+			'nur Teiltreffer' => ['Geschäftsführung', 'gf-nord', 'Geschäftsführung Nord', true],
+		];
+	}
+
+	/**
+	 * Eine benutzerdefinierte Gruppe darf keine Gruppe aus Datenbank oder LDAP
+	 * nachbilden: Im Freigabedialog stünden sonst zwei gleich benannte Gruppen.
+	 *
+	 * @dataProvider otherGroupNameProvider
+	 */
+	public function testIsGroupDisplayNameAvailableAgainstOtherGroups(string $name, string $gid, string $otherDisplayName, bool $expected): void {
+		$this->config->method('getAppValue')
+			->with('customgroups', 'allow_duplicate_names', 'false')
+			->willReturn('false');
+		$this->handler->method('getGroupsByDisplayName')->willReturn([]);
+		$this->groupManager->expects($this->once())
+			->method('search')
+			->with($name, null, null, null)
+			->willReturn([$this->makeGroup($gid, $otherDisplayName)]);
+
+		self::assertSame($expected, $this->helper->isGroupDisplayNameAvailable($name));
+	}
+
+	public function testGetGuestsInOneLookup(): void {
+		$this->config->expects($this->once())
+			->method('getUserValueForUsers')
+			->with('owncloud', 'isGuest', ['anna', 'gast@example.com', 'bert'])
+			->willReturn(['anna' => '0', 'gast@example.com' => '1']);
+
+		self::assertSame(['gast@example.com' => true], $this->helper->getGuests(['anna', 'gast@example.com', 'bert']));
+		self::assertSame([], $this->helper->getGuests([]));
 	}
 
 	public function testIsGroupDisplayNameAvailableNoDuplicateExists(): void {

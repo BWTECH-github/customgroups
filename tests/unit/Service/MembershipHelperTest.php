@@ -616,6 +616,8 @@ class MembershipHelperTest extends \Test\TestCase {
 		$this->handler->method('searchGroups')
 			->willReturnCallback(static function (Search $search) {
 				self::assertSame('Team Nord', $search->getPattern());
+				// begrenzt: Kurze Namen wie „IT“ stecken in sehr vielen Namen
+				self::assertSame(MembershipHelper::NAME_CHECK_SEARCH_LIMIT, $search->getLimit());
 				return [
 					['group_id' => 1, 'uri' => 'team-nord-ost', 'display_name' => 'Team Nord-Ost'],
 					['group_id' => 2, 'uri' => 'team-nord', 'display_name' => 'Team Nord'],
@@ -625,6 +627,27 @@ class MembershipHelperTest extends \Test\TestCase {
 
 		self::assertFalse($this->helper->isGroupDisplayNameAvailable("Team\u{00A0}Nord"));
 		self::assertFalse($this->helper->isGroupDisplayNameAvailable("Team  Nord\u{200B}"));
+	}
+
+	/**
+	 * Die begrenzte Teilstring-Suche fände eine gleichnamige Gruppe bei sehr
+	 * vielen ähnlichen Namen womöglich nicht; der bereinigte Name wird
+	 * deshalb auch exakt gesucht.
+	 */
+	public function testIsGroupDisplayNameAvailableFindsCleanedNameOfCustomGroupBeyondSearchResults(): void {
+		$this->config->method('getAppValue')
+			->with('customgroups', 'allow_duplicate_names', 'false')
+			->willReturn('false');
+		$this->handler->method('getGroupsByDisplayName')
+			->willReturnCallback(static function ($displayName) {
+				return $displayName === 'IT' ? [['group_id' => 7, 'uri' => 'it', 'display_name' => 'IT']] : [];
+			});
+		$this->handler->method('searchGroups')->willReturn([]);
+		$this->groupManager->method('search')->willReturn([]);
+
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable("IT\u{00A0}"));
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable("I\u{200B}T"));
+		self::assertTrue($this->helper->isGroupDisplayNameAvailable('ITS'));
 	}
 
 	public function testIsGroupDisplayNameAvailableAllowsPartialMatchOfCustomGroup(): void {

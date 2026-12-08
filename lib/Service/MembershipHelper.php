@@ -423,22 +423,29 @@ class MembershipHelper {
 			// nur Leerraum oder unsichtbare Zeichen: sieht nach keiner Gruppe aus
 			return true;
 		}
+		// benutzerdefinierte Gruppe, die so heißt wie die Eingabe ohne deren
+		// Leerraum und unsichtbare Zeichen
+		if ($term !== (string)$displayName && !empty($this->groupsHandler->getGroupsByDisplayName($term))) {
+			return false;
+		}
 		$name = \mb_strtolower($term, 'UTF-8');
 
 		return !$this->isNameOfCustomGroup($term, $name) && !$this->isNameOfOtherGroup($term, $name);
 	}
 
 	/**
-	 * Trägt eine benutzerdefinierte Gruppe einen gleich aussehenden Namen?
-	 * getGroupsByDisplayName() findet nur exakt gleiche.
+	 * Trägt eine benutzerdefinierte Gruppe einen gleich aussehenden Namen,
+	 * etwa einen älteren mit Leerraum am Rand? getGroupsByDisplayName()
+	 * findet nur exakt gleiche.
 	 *
 	 * @param string $term Suchbegriff (GroupName::searchTerm)
 	 * @param string $name Vergleichsform (GroupName::normalize)
 	 * @return bool
 	 */
 	private function isNameOfCustomGroup(string $term, string $name): bool {
-		// Teilstring-Suche in der eigenen Tabelle, ohne Abfragen je Treffer
-		foreach ($this->groupsHandler->searchGroups(new Search($term)) ?: [] as $groupInfo) {
+		// Teilstring-Suche in der eigenen Tabelle, begrenzt: Ein kurzer Name wie
+		// „IT“ steckt in sehr vielen Namen („Mitarbeiter“, „Zeit“ …)
+		foreach ($this->groupsHandler->searchGroups(new Search($term, 0, self::NAME_CHECK_SEARCH_LIMIT)) ?: [] as $groupInfo) {
 			if (GroupName::normalize((string)$groupInfo['display_name']) === $name) {
 				return true;
 			}

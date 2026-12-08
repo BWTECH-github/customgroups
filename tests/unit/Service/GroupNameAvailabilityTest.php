@@ -127,6 +127,22 @@ class GroupNameAvailabilityTest extends \Test\TestCase {
 		self::assertTrue($this->helper->isGroupDisplayNameAvailable('Namenstest Team'));
 	}
 
+	/**
+	 * Mehr ähnliche Namen als die Suchgrenze, alphabetisch vor der
+	 * gleichnamigen Gruppe: Die Teilstring-Suche liefert sie nicht mehr, die
+	 * exakte Suche mit dem bereinigten Namen schon.
+	 */
+	public function testLookAlikeOfCustomGroupBeyondSearchLimitIsTaken(): void {
+		for ($i = 0; $i <= MembershipHelper::NAME_CHECK_SEARCH_LIMIT; $i++) {
+			$this->createdCustomGroups[] = (int)$this->handler->createGroup(\sprintf('namenstest-a-%03d', $i), \sprintf('A-Namenstestgruppe %03d', $i));
+		}
+		$this->createdCustomGroups[] = (int)$this->handler->createGroup('namenstest-ziel', 'Namenstestgruppe');
+
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable("Namenstestgruppe\u{00A0}"));
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable("Namens\u{200B}testgruppe"));
+		self::assertTrue($this->helper->isGroupDisplayNameAvailable('Namenstestgruppe Nord'));
+	}
+
 	public function testOtherNamesStayAvailable(): void {
 		self::assertTrue($this->helper->isGroupDisplayNameAvailable('Geschäftsführung Nord'));
 		self::assertTrue($this->helper->isGroupDisplayNameAvailable('ITS'));

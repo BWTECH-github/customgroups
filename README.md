@@ -42,7 +42,13 @@ In der Verwaltung unter "Teilen":
 
 Ohne diesen Schalter darf eine neue oder umbenannte Gruppe weder wie eine
 andere benutzerdefinierte Gruppe noch wie eine Gruppe aus der Benutzerverwaltung
-oder LDAP heißen (Groß-/Kleinschreibung egal). Gäste legen keine Gruppen an.
+oder LDAP heißen. Verglichen wird, wie der Name aussieht: Groß-/Kleinschreibung,
+Leerraum, unsichtbare Zeichen und Unicode-Kompatibilitätsformen zählen nicht.
+Gleich aussehende Buchstaben anderer Schriften (etwa ein kyrillisches „а“)
+erkennt die Prüfung nicht. Unabhängig vom Schalter darf ein Gruppenname nicht mit
+Leerraum oder einem unsichtbaren Zeichen beginnen oder enden und keine
+Steuerzeichen oder Umschaltungen der Leserichtung enthalten. Gäste legen keine
+Gruppen an.
 
 In `config.php`:
 

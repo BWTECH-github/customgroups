@@ -39,23 +39,45 @@ class HooksTest extends \Test\TestCase {
 	/** @var IGroupManager|\PHPUnit\Framework\MockObject\MockObject */
 	private $groupManager;
 
+	/** @var array Hooks vor dem Test */
+	private $savedHooks;
+
+	/** @var \OCP\GroupInterface[] Gruppenquellen des Kerns vor dem Test */
+	private $savedBackends;
+
 	protected function setUp(): void {
 		parent::setUp();
 		$this->handler = $this->createMock(CustomGroupsDatabaseHandler::class);
 		$this->groupManager = $this->createMock(IGroupManager::class);
+		// Der Datenbank-Test hängt einen Hook und womöglich eine Gruppenquelle
+		// an; tearDown stellt den Stand davor wieder her
+		$this->savedHooks = \OC_Hook::getHooks();
+		$this->savedBackends = \OC::$server->getGroupManager()->getBackends();
 	}
 
 	protected function tearDown(): void {
-		\OC_Hook::clear('OC_User', 'post_deleteGroup');
+		$registered = new \ReflectionProperty(\OC_Hook::class, 'registered');
+		$registered->setValue(null, $this->savedHooks);
+		$groupManager = \OC::$server->getGroupManager();
+		$groupManager->clearBackends();
+		foreach ($this->savedBackends as $backend) {
+			$groupManager->addBackend($backend);
+		}
+
+		// nur die Zeilen dieses Tests, nicht die anderer Tests
 		$connection = \OC::$server->getDatabaseConnection();
 		$qb = $connection->getQueryBuilder();
 		$qb->delete('share')
 			->where($qb->expr()->like('share_with', $qb->createNamedParameter('customgroup_hooktest%')))
 			->execute();
 		$qb = $connection->getQueryBuilder();
-		$qb->delete('custom_group_member')->execute();
+		$qb->delete('custom_group_member')
+			->where($qb->expr()->like('user_id', $qb->createNamedParameter('hooktest_%')))
+			->execute();
 		$qb = $connection->getQueryBuilder();
-		$qb->delete('custom_group')->execute();
+		$qb->delete('custom_group')
+			->where($qb->expr()->like('uri', $qb->createNamedParameter('hooktest_%')))
+			->execute();
 		parent::tearDown();
 	}
 

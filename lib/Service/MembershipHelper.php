@@ -27,6 +27,7 @@ use OCP\IUserSession;
 use OCP\IUserManager;
 use OCP\IGroupManager;
 use OCA\CustomGroups\Search;
+use OCP\IGroup;
 use OCP\IUser;
 use OCP\Notification\IManager;
 use OCP\IURLGenerator;
@@ -39,6 +40,13 @@ use Symfony\Component\EventDispatcher\GenericEvent;
  * Provides method related to the current user's membership and admin roles.
  */
 class MembershipHelper {
+	/**
+	 * Höchstzahl der Treffer je Gruppenquelle bei der Namensprüfung, wie im
+	 * Freigabedialog. Ohne Grenze blätterte die Prüfung bei LDAP durch alle
+	 * Treffer und fragte jeden einzeln ab.
+	 */
+	public const NAME_CHECK_SEARCH_LIMIT = 200;
+
 	/**
 	 * Custom groups handler
 	 *
@@ -407,30 +415,78 @@ class MembershipHelper {
 			return false;
 		}
 
-		return !$this->isNameOfOtherGroup((string)$displayName);
+		// Gleich aussehende Namen zählen als gleich: Leerzeichen am Ende,
+		// geschützte oder unsichtbare Zeichen, Vollbreite, zerlegte Umlaute.
+		// Bis 1.0.13 genügte ein Leerzeichen am Ende, um die Sperre zu umgehen.
+		$term = GroupName::searchTerm((string)$displayName);
+		if ($term === '') {
+			// nur Leerraum oder unsichtbare Zeichen: sieht nach keiner Gruppe aus
+			return true;
+		}
+		$name = \mb_strtolower($term, 'UTF-8');
+
+		return !$this->isNameOfCustomGroup($term, $name) && !$this->isNameOfOtherGroup($term, $name);
 	}
 
 	/**
-	 * Trägt eine Gruppe der übrigen Gruppenquellen (Datenbank, LDAP …) diesen
-	 * Namen? Im Freigabedialog stünden sonst zwei gleich benannte Gruppen
-	 * nebeneinander, und wer die falsche wählt, gibt an die selbst angelegte
-	 * Gruppe frei.
+	 * Trägt eine benutzerdefinierte Gruppe einen gleich aussehenden Namen?
+	 * getGroupsByDisplayName() findet nur exakt gleiche.
 	 *
-	 * @param string $displayName
+	 * @param string $term Suchbegriff (GroupName::searchTerm)
+	 * @param string $name Vergleichsform (GroupName::normalize)
 	 * @return bool
 	 */
-	private function isNameOfOtherGroup(string $displayName): bool {
-		$name = \mb_strtolower($displayName, 'UTF-8');
-		// Bereich null: Die benutzerdefinierten Gruppen sind nur im Bereich
-		// 'sharing' sichtbar und hier nicht dabei
-		foreach ($this->groupManager->search($displayName, null, null, null) ?: [] as $group) {
-			if (\mb_strtolower((string)$group->getGID(), 'UTF-8') === $name
-				|| \mb_strtolower((string)$group->getDisplayName(), 'UTF-8') === $name
-			) {
+	private function isNameOfCustomGroup(string $term, string $name): bool {
+		// Teilstring-Suche in der eigenen Tabelle, ohne Abfragen je Treffer
+		foreach ($this->groupsHandler->searchGroups(new Search($term)) ?: [] as $groupInfo) {
+			if (GroupName::normalize((string)$groupInfo['display_name']) === $name) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Trägt eine Gruppe der übrigen Gruppenquellen (Datenbank, LDAP …) einen
+	 * gleich aussehenden Namen? Im Freigabedialog stünden sonst zwei gleich
+	 * benannte Gruppen nebeneinander, und wer die falsche wählt, gibt an die
+	 * selbst angelegte Gruppe frei.
+	 *
+	 * @param string $term Suchbegriff (GroupName::searchTerm)
+	 * @param string $name Vergleichsform (GroupName::normalize)
+	 * @return bool
+	 */
+	private function isNameOfOtherGroup(string $term, string $name): bool {
+		// Gruppe mit genau dieser Kennung: Die begrenzte Teilstring-Suche fände
+		// sie bei sehr vielen ähnlich benannten Gruppen womöglich nicht
+		$group = $this->groupManager->get($term);
+		if ($group !== null && $this->hasName($group, $name)) {
+			return true;
+		}
+
+		// Bereich null: Die benutzerdefinierten Gruppen sind nur im Bereich
+		// 'sharing' sichtbar und hier nicht dabei. Begrenzt wie der
+		// Freigabedialog; alwaysReturnAllMatches (nur in Group\Manager): auch
+		// Namen unter user.search_min_length wie „IT“ werden gesucht, sonst
+		// lieferte die Suche nichts und der Name galt als frei.
+		/* @phan-suppress-next-line PhanParamTooMany */
+		$groups = $this->groupManager->search($term, self::NAME_CHECK_SEARCH_LIMIT, 0, null, true); /* @phpstan-ignore-line */
+		foreach ($groups ?: [] as $group) {
+			if ($this->hasName($group, $name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * @param IGroup $group
+	 * @param string $name Vergleichsform (GroupName::normalize)
+	 * @return bool
+	 */
+	private function hasName(IGroup $group, string $name): bool {
+		return GroupName::normalize((string)$group->getGID()) === $name
+			|| GroupName::normalize((string)$group->getDisplayName()) === $name;
 	}
 
 	/**

@@ -33,6 +33,7 @@ use Sabre\DAV\Exception\Forbidden;
 use OCA\CustomGroups\CustomGroupsBackend;
 use OCA\CustomGroups\CustomGroupsDatabaseHandler;
 use OCA\CustomGroups\Search;
+use OCA\CustomGroups\Service\GroupName;
 use OCA\CustomGroups\Service\MembershipHelper;
 use Symfony\Component\EventDispatcher\GenericEvent;
 use Sabre\DAV\Exception\Conflict;
@@ -207,6 +208,12 @@ class GroupsCollection implements IExtendedCollection {
 		if ($name[0] === ' ') {
 			throw new ValidationException('The group name can not start with space');
 		}
+
+		// Leerraum oder unsichtbare Zeichen am Rand, Steuerzeichen und
+		// Richtungsumkehr: Der Name sähe aus wie der einer anderen Gruppe
+		if (!GroupName::isWellFormed($name)) {
+			throw new ValidationException('The group name can not start or end with a space or an invisible character and can not contain control characters.');
+		}
 	}
 
 	/**
@@ -220,11 +227,19 @@ class GroupsCollection implements IExtendedCollection {
 			throw new Conflict("Group with display name \"$displayName\" already exists");
 		}
 
+		$gid = CustomGroupsBackend::GROUP_ID_PREFIX . $name;
 		if ($this->groupsHandler->getGroupByUri($name) === null) {
+			if ($this->groupManager->get($gid) !== null) {
+				// Eine Gruppe aus Datenbank oder LDAP trägt genau diese Kennung.
+				// Ihre Freigaben bleiben, und die neue Gruppe bekäme ihre
+				// Freigaben und Mitglieder dazu; also eine andere Adresse (die
+				// Oberfläche versucht es bei 405 mit angehängter Zahl).
+				throw new MethodNotAllowed("Group with uri \"$name\" already exists");
+			}
 			// Freigaben an eine früher gelöschte Gruppe mit derselben Adresse
 			// gehen nicht an die neue über. Bis 1.0.11 blieben sie stehen, wenn
 			// die Gruppe mit ihrem letzten Mitglied verschwand (Hooks).
-			$this->getShareManager()->groupDeleted(CustomGroupsBackend::GROUP_ID_PREFIX . $name);
+			$this->getShareManager()->groupDeleted($gid);
 		}
 
 		$groupId = $this->groupsHandler->createGroup($name, $displayName);

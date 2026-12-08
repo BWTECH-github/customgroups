@@ -93,7 +93,9 @@
 			var $groupEl = this.$renameForm.closest('.group');
 			var model = this.collection.findWhere({id: $groupEl.attr('data-id')});
 			var $displayName = $groupEl.find('.display-name-container');
-			var newName = this.$renameForm.find('input').removeAttr('data-old-value').val();
+			// Leerraum am Rand lehnt der Server ab (sähe aus wie ein anderer
+			// Name); ein versehentliches Leerzeichen am Ende entfällt hier still
+			var newName = (this.$renameForm.find('input').removeAttr('data-old-value').val() || '').trim();
 			this.$renameForm.detach().addClass('hidden');
 
 			$displayName.removeClass('hidden');
@@ -331,7 +333,9 @@
 
 		_onSubmitCreationForm: function(ev) {
 			ev.preventDefault();
-			var groupName = this.$('[name=groupName]').val();
+			// Leerraum am Rand lehnt der Server ab, die Eingabe wird ohne ihn
+			// angelegt (etwa das Leerzeichen, das Handy-Tastaturen anhängen)
+			var groupName = (this.$('[name=groupName]').val() || '').trim();
 
 			if (groupName) {
 				this._createGroup(groupName);

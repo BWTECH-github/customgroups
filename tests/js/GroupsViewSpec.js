@@ -270,6 +270,27 @@ describe('GroupsView test', function() {
 			expect(view.select.calledWith(model)).toEqual(true);
 		});
 
+		it('creates group without surrounding whitespace', function() {
+			// Leerraum am Rand lehnt der Server ab; Handy-Tastaturen hängen oft
+			// ein Leerzeichen an
+			view.$('[name=groupName]').val(' newgroup  ');
+			view.$('[name=customGroupsCreationForm]').submit();
+
+			expect(collection.create.calledOnce).toEqual(true);
+			expect(collection.create.getCall(0).args[0]).toEqual({
+				id: 'newgroup',
+				displayName: 'newgroup',
+				role: OCA.CustomGroups.ROLE_ADMIN
+			});
+		});
+
+		it('does not create a group from whitespace only', function() {
+			view.$('[name=groupName]').val('   ');
+			view.$('[name=customGroupsCreationForm]').submit();
+
+			expect(collection.create.notCalled).toEqual(true);
+		});
+
 		it('attempts multiple uris in case of name conflict', function() {
 			view.$('[name=groupName]').val('newgroup');
 			view.$('[name=customGroupsCreationForm]').submit();
@@ -356,6 +377,24 @@ describe('GroupsView test', function() {
 					displayName: 'Group Renamed'
 				});
 				expect($groupEl.find('input').length).toEqual(0);
+			});
+			it('saves new name without surrounding whitespace', function() {
+				$groupEl.find('.action-rename-group').click();
+				$groupEl.find('input').val(' Group Renamed ');
+				$groupEl.find('form').submit();
+				expect(model.save.calledOnce).toEqual(true);
+				expect(model.save.getCall(0).args[0]).toEqual({
+					displayName: 'Group Renamed'
+				});
+			});
+			it('does not save whitespace only or an unchanged name with a trailing space', function() {
+				$groupEl.find('.action-rename-group').click();
+				$groupEl.find('input').val('   ');
+				$groupEl.find('form').submit();
+				$groupEl.find('.action-rename-group').click();
+				$groupEl.find('input').val('Group One ');
+				$groupEl.find('form').submit();
+				expect(model.save.notCalled).toEqual(true);
 			});
 			it('does not create a group when submitting the rename form', function() {
 				// Text im Anlegefeld, der nicht abgeschickt wurde: Enter beim

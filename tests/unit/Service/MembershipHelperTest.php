@@ -543,12 +543,100 @@ class MembershipHelperTest extends \Test\TestCase {
 			->with('customgroups', 'allow_duplicate_names', 'false')
 			->willReturn('false');
 		$this->handler->method('getGroupsByDisplayName')->willReturn([]);
+		// begrenzt wie der Freigabedialog; true: auch Namen unter
+		// user.search_min_length (etwa „IT“) werden gesucht
 		$this->groupManager->expects($this->once())
 			->method('search')
-			->with($name, null, null, null)
+			->with($name, MembershipHelper::NAME_CHECK_SEARCH_LIMIT, 0, null, true)
 			->willReturn([$this->makeGroup($gid, $otherDisplayName)]);
 
 		self::assertSame($expected, $this->helper->isGroupDisplayNameAvailable($name));
+	}
+
+	public function lookAlikeOfOtherGroupProvider(): array {
+		return [
+			'Leerzeichen am Ende' => ['Geschäftsführung '],
+			'geschütztes Leerzeichen am Ende' => ["Geschäftsführung\u{00A0}"],
+			'Zeichen ohne Breite' => ["Geschäfts\u{200B}führung"],
+			'zerlegter Umlaut' => ["Gescha\u{0308}ftsführung"],
+		];
+	}
+
+	/**
+	 * Die Gegenprüfung vom 08.12. legte mit diesen Namen eine Gruppe neben
+	 * „Geschäftsführung“ an: Gesucht wurde mit dem unbereinigten Namen, der
+	 * Vergleich verlangte Zeichengleichheit.
+	 *
+	 * @dataProvider lookAlikeOfOtherGroupProvider
+	 */
+	public function testIsGroupDisplayNameAvailableRejectsLookAlikeOfOtherGroup(string $name): void {
+		$this->config->method('getAppValue')
+			->with('customgroups', 'allow_duplicate_names', 'false')
+			->willReturn('false');
+		$this->handler->method('getGroupsByDisplayName')->willReturn([]);
+		$this->handler->method('searchGroups')->willReturn([]);
+		$this->groupManager->method('search')
+			->willReturnCallback(function ($search) {
+				// wie Database::getGroups: Teilstring der Kennung
+				return \mb_stripos('Geschäftsführung', $search) !== false ? [$this->makeGroup('Geschäftsführung', 'Geschäftsführung')] : [];
+			});
+
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable($name));
+	}
+
+	/**
+	 * Gibt es sehr viele ähnlich benannte Gruppen, fehlt die gleichnamige in
+	 * den begrenzten Suchtreffern; die Kennung wird deshalb auch direkt geprüft.
+	 */
+	public function testIsGroupDisplayNameAvailableFindsGroupIdBeyondSearchResults(): void {
+		$this->config->method('getAppValue')
+			->with('customgroups', 'allow_duplicate_names', 'false')
+			->willReturn('false');
+		$this->handler->method('getGroupsByDisplayName')->willReturn([]);
+		$this->handler->method('searchGroups')->willReturn([]);
+		$this->groupManager->method('search')->willReturn([]);
+		$this->groupManager->method('get')
+			->willReturnCallback(function ($gid) {
+				return $gid === 'IT' ? $this->makeGroup('IT', 'IT') : null;
+			});
+
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable("IT\u{00A0}"));
+		self::assertTrue($this->helper->isGroupDisplayNameAvailable('ITS'));
+	}
+
+	/**
+	 * Auch zwei benutzerdefinierte Gruppen dürfen nicht nur durch Leerraum
+	 * oder unsichtbare Zeichen verschieden sein.
+	 */
+	public function testIsGroupDisplayNameAvailableRejectsLookAlikeOfCustomGroup(): void {
+		$this->config->method('getAppValue')
+			->with('customgroups', 'allow_duplicate_names', 'false')
+			->willReturn('false');
+		$this->handler->method('getGroupsByDisplayName')->willReturn([]);
+		$this->handler->method('searchGroups')
+			->willReturnCallback(static function (Search $search) {
+				self::assertSame('Team Nord', $search->getPattern());
+				return [
+					['group_id' => 1, 'uri' => 'team-nord-ost', 'display_name' => 'Team Nord-Ost'],
+					['group_id' => 2, 'uri' => 'team-nord', 'display_name' => 'Team Nord'],
+				];
+			});
+		$this->groupManager->method('search')->willReturn([]);
+
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable("Team\u{00A0}Nord"));
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable("Team  Nord\u{200B}"));
+	}
+
+	public function testIsGroupDisplayNameAvailableAllowsPartialMatchOfCustomGroup(): void {
+		$this->config->method('getAppValue')
+			->with('customgroups', 'allow_duplicate_names', 'false')
+			->willReturn('false');
+		$this->handler->method('getGroupsByDisplayName')->willReturn([]);
+		$this->handler->method('searchGroups')
+			->willReturn([['group_id' => 1, 'uri' => 'team-nord-ost', 'display_name' => 'Team Nord-Ost']]);
+		$this->groupManager->method('search')->willReturn([]);
+
+		self::assertTrue($this->helper->isGroupDisplayNameAvailable('Team Nord'));
 	}
 
 	public function testGetGuestsInOneLookup(): void {

@@ -28,6 +28,7 @@ use Sabre\DAV\Exception\MethodNotAllowed;
 use Sabre\DAV\Exception\NotFound;
 use Sabre\DAV\Exception\Forbidden;
 use Sabre\DAV\Exception\PreconditionFailed;
+use OCA\CustomGroups\Service\GroupName;
 use OCA\CustomGroups\Service\MembershipHelper;
 use Symfony\Component\EventDispatcher\GenericEvent;
 use OCP\IGroupManager;
@@ -305,6 +306,11 @@ class GroupMembershipCollection implements \Sabre\DAV\ICollection, \Sabre\DAV\IP
 			throw new ValidationException('Can not rename to empty group');
 		}
 
+		// PROPPATCH mit verschachteltem XML liefert ein Array: 422 statt 500
+		if (!\is_string($displayName)) {
+			throw new ValidationException('The group name must be plain text.');
+		}
+
 		/**
 		 * Verify if the character length is less than 2 or if its multibyte string, then
 		 * verify if the multibyte character length is less than 2.
@@ -320,6 +326,12 @@ class GroupMembershipCollection implements \Sabre\DAV\ICollection, \Sabre\DAV\IP
 
 		if ($displayName[0] === ' ') {
 			throw new ValidationException('The group name can not start with space');
+		}
+
+		// Leerraum oder unsichtbare Zeichen am Rand, Steuerzeichen und
+		// Richtungsumkehr: Der Name sähe aus wie der einer anderen Gruppe
+		if (!GroupName::isWellFormed($displayName)) {
+			throw new ValidationException('The group name can not start or end with a space or an invisible character and can not contain control characters.');
 		}
 
 		if (!$this->helper->isUserAdmin($this->groupInfo['group_id'])) {

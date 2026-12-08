@@ -742,7 +742,16 @@ class GroupMembershipCollectionTest extends \Test\TestCase {
 			[' a'],
 			['á'],
 			[' áé'],
-			['12345678911234567892123456789312345678941234567895123456789612345']
+			['12345678911234567892123456789312345678941234567895123456789612345'],
+			// Leerraum und unsichtbare Zeichen am Rand, Steuerzeichen und
+			// Richtungsumkehr: Der Name sähe aus wie ein anderer
+			['Team '],
+			["Team\u{00A0}"],
+			["\u{200B}Team"],
+			["Te\nam"],
+			["\u{202E}maeT"],
+			// kein Text (PROPPATCH mit verschachteltem XML)
+			[['{http://owncloud.org/ns}x' => 'y']],
 		];
 	}
 

@@ -426,6 +426,33 @@ class GroupsCollectionTest extends \Test\TestCase {
 		$this->collection->createExtendedCollection('group1', $mkCol);
 	}
 
+	/**
+	 * Trägt eine Gruppe aus Datenbank oder LDAP zufällig die Kennung
+	 * customgroup_<uri>, bleiben ihre Freigaben stehen, und die neue Gruppe
+	 * bekommt diese Kennung nicht (405: Die Oberfläche hängt eine Zahl an).
+	 */
+	public function testCreateGroupKeepsGroupOfAnotherSourceWithTheSameId(): void {
+		$groupManager = $this->createMock(IGroupManager::class);
+		$groupManager->method('get')
+			->willReturnCallback(function ($gid) {
+				return $gid === 'customgroup_group1' ? $this->createMock(\OCP\IGroup::class) : null;
+			});
+		$collection = new GroupsCollection(
+			$groupManager,
+			$this->handler,
+			$this->helper,
+			$this->config,
+			null,
+			$this->shareManager
+		);
+		$this->handler->method('getGroupByUri')->with('group1')->willReturn(null);
+		$this->shareManager->expects($this->never())->method('groupDeleted');
+		$this->handler->expects($this->never())->method('createGroup');
+
+		$this->expectException(\Sabre\DAV\Exception\MethodNotAllowed::class);
+		$collection->createDirectory('group1');
+	}
+
 	public function testCreateGroupKeepsSharesOfAnExistingGroup(): void {
 		$this->expectException(\Sabre\DAV\Exception\MethodNotAllowed::class);
 
@@ -446,6 +473,11 @@ class GroupsCollectionTest extends \Test\TestCase {
 			'ein Zeichen, Mehrbyte' => ['á'],
 			'länger als 64 Zeichen' => [\str_repeat('g', 65)],
 			'kein Text' => [['{http://owncloud.org/ns}x' => 'y']],
+			'endet mit Leerzeichen' => ['Gruppe '],
+			'endet mit geschütztem Leerzeichen' => ["Gruppe\u{00A0}"],
+			'beginnt mit Zeichen ohne Breite' => ["\u{200B}Gruppe"],
+			'Steuerzeichen' => ["Grup\tpe"],
+			'Richtungsumkehr' => ["\u{202E}eppurG"],
 		];
 	}
 
@@ -496,6 +528,8 @@ class GroupsCollectionTest extends \Test\TestCase {
 			'ein Zeichen' => ['a'],
 			'Zeichen und Ziffer' => ['a1'],
 			'länger als 64 Zeichen' => [\str_repeat('g', 65)],
+			'endet mit Leerzeichen' => ['abc '],
+			'endet mit geschütztem Leerzeichen' => ["abc\u{00A0}"],
 		];
 	}
 

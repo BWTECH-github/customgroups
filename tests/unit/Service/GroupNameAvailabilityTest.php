@@ -92,6 +92,7 @@ class GroupNameAvailabilityTest extends \Test\TestCase {
 			'geschütztes Leerzeichen am Ende' => ["Geschäftsführung\u{00A0}"],
 			'Zeichen ohne Breite' => ["Geschäfts\u{200B}führung"],
 			'Vollbreite' => ['ＩＴ'],
+			'nicht belegtes ignorierbares Zeichen' => ["Geschäftsführung\u{E0080}"],
 			'kurzer Name' => ['IT'],
 			'kurzer Name klein' => ['it'],
 		];
@@ -141,6 +142,30 @@ class GroupNameAvailabilityTest extends \Test\TestCase {
 		self::assertFalse($this->helper->isGroupDisplayNameAvailable("Namenstestgruppe\u{00A0}"));
 		self::assertFalse($this->helper->isGroupDisplayNameAvailable("Namens\u{200B}testgruppe"));
 		self::assertTrue($this->helper->isGroupDisplayNameAvailable('Namenstestgruppe Nord'));
+	}
+
+	/**
+	 * Eine ältere Gruppe mit Leerraum am Rand darf ihren bereinigten Namen
+	 * bekommen; für jede andere Gruppe bleibt er belegt.
+	 */
+	public function testRenameIgnoresTheGroupItself(): void {
+		$groupId = (int)$this->handler->createGroup('namenstest-alt', 'Namenstest Alt ');
+		$this->createdCustomGroups[] = $groupId;
+
+		self::assertTrue($this->helper->isGroupDisplayNameAvailable('Namenstest Alt', $groupId));
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable('Namenstest Alt', $groupId + 1000));
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable('Namenstest Alt'));
+	}
+
+	/**
+	 * Großer Umlaut im Namen einer benutzerdefinierten Gruppe: Der Vergleich
+	 * lief mit PHP-strtolower (nur ASCII) gegen LOWER() der Datenbank.
+	 */
+	public function testCustomGroupWithCapitalUmlautIsTaken(): void {
+		$this->createdCustomGroups[] = (int)$this->handler->createGroup('namenstest-aerzte', 'Ärzte Namenstest');
+
+		self::assertFalse($this->helper->isGroupDisplayNameAvailable('Ärzte Namenstest'));
+		self::assertNotEmpty($this->handler->getGroupsByDisplayName('Ärzte Namenstest'));
 	}
 
 	public function testOtherNamesStayAvailable(): void {

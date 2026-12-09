@@ -219,7 +219,9 @@ class CustomGroupsDatabaseHandler {
 		$qb = $this->dbConn->getQueryBuilder();
 		$cursor = $qb->select(['group_id', 'uri', 'display_name'])
 			->from('custom_group')
-			->where($qb->expr()->eq($qb->createFunction('LOWER(`display_name`)'), $qb->createNamedParameter(\strtolower($displayName))))
+			// LOWER auf beiden Seiten: strtolower verkleinert nur ASCII, LOWER()
+			// in MySQL/MariaDB alle Buchstaben – „Ärzte“ fand sich sonst nicht
+			->where($qb->expr()->eq($qb->createFunction('LOWER(`display_name`)'), $qb->createFunction('LOWER(' . $qb->createNamedParameter((string)$displayName) . ')')))
 			->orderBy('display_name', 'ASC')
 			->execute();
 
@@ -454,8 +456,9 @@ class CustomGroupsDatabaseHandler {
 	private function applySearch(IQueryBuilder $qb, $search, $property = null) {
 		if ($search !== null) {
 			if ($search->getPattern() !== null && $property !== null) {
-				$likeString = '%' . $this->dbConn->escapeLikeParameter(\strtolower($search->getPattern())) . '%';
-				$qb->andWhere($qb->expr()->like($qb->createFunction('LOWER(`' . $property . '`)'), $qb->createNamedParameter($likeString)));
+				// LOWER auf beiden Seiten wie in getGroupsByDisplayName()
+				$likeString = '%' . $this->dbConn->escapeLikeParameter($search->getPattern()) . '%';
+				$qb->andWhere($qb->expr()->like($qb->createFunction('LOWER(`' . $property . '`)'), $qb->createFunction('LOWER(' . $qb->createNamedParameter($likeString) . ')')));
 			}
 
 			if ($search->getLimit() !== null) {

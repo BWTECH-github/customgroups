@@ -40,6 +40,14 @@ class GroupNameTest extends \Test\TestCase {
 			'Tabulator' => ["Geschäftsführung\t"],
 			'leere Braille-Zelle' => ["Geschäftsführung\u{2800}"],
 			'Hangul-Füllzeichen' => ["Geschäftsführung\u{3164}"],
+			// nicht belegte ignorierbare Stellen: im Browser unsichtbar, nicht in \p{Cf}
+			'U+2065' => ["Geschäfts\u{2065}führung"],
+			'U+FFF0' => ["Geschäftsführung\u{FFF0}"],
+			'U+E0000' => ["Geschäftsführung\u{E0000}"],
+			'U+E0002' => ["Geschäfts\u{E0002}führung"],
+			'U+E0080' => ["Geschäftsführung\u{E0080}"],
+			'U+E01F0' => ["Geschäfts\u{E01F0}führung"],
+			'U+E0FFF' => ["Geschäftsführung\u{E0FFF}"],
 		];
 	}
 
@@ -77,6 +85,7 @@ class GroupNameTest extends \Test\TestCase {
 			'Flagge mit Tag-Zeichen am Ende' => ["Team \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"],
 			'persisch mit ZWNJ' => ["\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}"],
 			'weiches Trennzeichen innen' => ["Geschäfts\u{00AD}führung"],
+			'Variantenselektor der Ideogramme' => ["\u{845B}\u{E0100}飾"],
 		];
 	}
 
@@ -108,6 +117,14 @@ class GroupNameTest extends \Test\TestCase {
 			'Richtungsumkehr innen' => ["Ge\u{202E}gnurhüfstfähcs"],
 			'Isolierung innen' => ["IT \u{2067}Team Nord\u{2069}"],
 			'ungültiges UTF-8' => ["Team\xFF"],
+			'U+2065 innen' => ["Te\u{2065}am"],
+			'U+FFF0 am Ende' => ["Team\u{FFF0}"],
+			'U+FFF8 innen' => ["Te\u{FFF8}am"],
+			'U+E0000 am Ende' => ["Team\u{E0000}"],
+			'U+E0002 innen' => ["Te\u{E0002}am"],
+			'U+E0080 am Ende' => ["Team\u{E0080}"],
+			'U+E01F0 innen' => ["Te\u{E01F0}am"],
+			'U+E0FFF am Anfang' => ["\u{E0FFF}Team"],
 		];
 	}
 

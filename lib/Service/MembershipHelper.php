@@ -402,15 +402,17 @@ class MembershipHelper {
 	 * Checks whether the given display name exists, if applicable from the configuration
 	 *
 	 * @param string $displayName group display name
+	 * @param int|null $exceptGroupId beim Umbenennen die eigene Gruppe – eine
+	 * ältere „Team “ darf „Team“ heißen
 	 * @return bool true if a duplicate group was found and the operation is not allowed, false if
 	 * no duplicate group was found or duplicates are allowed
 	 */
-	public function isGroupDisplayNameAvailable($displayName) {
+	public function isGroupDisplayNameAvailable($displayName, $exceptGroupId = null) {
 		if ($this->config->getAppValue('customgroups', 'allow_duplicate_names', 'false') === 'true') {
 			return true;
 		}
 
-		$groups = $this->groupsHandler->getGroupsByDisplayName($displayName);
+		$groups = $this->ohneGruppe($this->groupsHandler->getGroupsByDisplayName($displayName), $exceptGroupId);
 		if (!empty($groups)) {
 			return false;
 		}
@@ -425,12 +427,27 @@ class MembershipHelper {
 		}
 		// benutzerdefinierte Gruppe, die so heißt wie die Eingabe ohne deren
 		// Leerraum und unsichtbare Zeichen
-		if ($term !== (string)$displayName && !empty($this->groupsHandler->getGroupsByDisplayName($term))) {
+		if ($term !== (string)$displayName && !empty($this->ohneGruppe($this->groupsHandler->getGroupsByDisplayName($term), $exceptGroupId))) {
 			return false;
 		}
 		$name = \mb_strtolower($term, 'UTF-8');
 
-		return !$this->isNameOfCustomGroup($term, $name) && !$this->isNameOfOtherGroup($term, $name);
+		return !$this->isNameOfCustomGroup($term, $name, $exceptGroupId) && !$this->isNameOfOtherGroup($term, $name);
+	}
+
+	/**
+	 * @param array[]|null $groupInfos Treffer aus der eigenen Tabelle
+	 * @param int|null $groupId diese Gruppe weglassen
+	 * @return array[]
+	 */
+	private function ohneGruppe($groupInfos, $groupId): array {
+		$groupInfos = $groupInfos ?: [];
+		if ($groupId === null) {
+			return $groupInfos;
+		}
+		return \array_values(\array_filter($groupInfos, static function ($groupInfo) use ($groupId) {
+			return (int)$groupInfo['group_id'] !== (int)$groupId;
+		}));
 	}
 
 	/**
@@ -440,12 +457,13 @@ class MembershipHelper {
 	 *
 	 * @param string $term Suchbegriff (GroupName::searchTerm)
 	 * @param string $name Vergleichsform (GroupName::normalize)
+	 * @param int|null $exceptGroupId diese Gruppe zählt nicht
 	 * @return bool
 	 */
-	private function isNameOfCustomGroup(string $term, string $name): bool {
+	private function isNameOfCustomGroup(string $term, string $name, $exceptGroupId = null): bool {
 		// Teilstring-Suche in der eigenen Tabelle, begrenzt: Ein kurzer Name wie
 		// „IT“ steckt in sehr vielen Namen („Mitarbeiter“, „Zeit“ …)
-		foreach ($this->groupsHandler->searchGroups(new Search($term, 0, self::NAME_CHECK_SEARCH_LIMIT)) ?: [] as $groupInfo) {
+		foreach ($this->ohneGruppe($this->groupsHandler->searchGroups(new Search($term, 0, self::NAME_CHECK_SEARCH_LIMIT)) ?: [], $exceptGroupId) as $groupInfo) {
 			if (GroupName::normalize((string)$groupInfo['display_name']) === $name) {
 				return true;
 			}

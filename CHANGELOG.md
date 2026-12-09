@@ -9,10 +9,13 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 - Die Namenssperre aus 1.0.13 ließ sich umgehen: Ein Leerzeichen oder geschütztes Leerzeichen am Ende, ein Zeichen ohne Breite im Namen oder ein kurzer Name wie „IT“ (bei `user.search_min_length` über 2) genügte, und die neue Gruppe hieß im Freigabedialog wie eine Gruppe aus der Benutzerverwaltung oder LDAP. Namen werden jetzt so verglichen, wie man sie liest: ohne Rücksicht auf Groß-/Kleinschreibung, unsichtbare Zeichen, Art und Anzahl der Leerzeichen und Unicode-Kompatibilitätsformen (etwa Vollbreite oder zerlegte Umlaute). Das gilt auch gegenüber anderen benutzerdefinierten Gruppen. Gleich aussehende Buchstaben anderer Schriften (etwa ein kyrillisches „а“ statt „a“) erkennt die Prüfung nicht.
 - Neue und umbenannte Gruppen dürfen nicht mehr mit Leerraum oder einem unsichtbaren Zeichen beginnen oder enden und keine Steuerzeichen oder Umschaltungen der Leserichtung enthalten; per WebDAV gibt es dafür 422. Die Oberfläche entfernt Leerzeichen am Anfang und Ende vor dem Speichern selbst. Vorhandene Gruppen bleiben unverändert.
 - Trägt eine Gruppe aus der Benutzerverwaltung oder LDAP zufällig genau die Kennung, die eine neue Gruppe bekäme (`customgroup_<adresse>`), entsteht die neue Gruppe unter einer anderen Adresse. Bisher löschte das Anlegen die Freigaben an die vorhandene Gruppe, und beide Gruppen hätten sich die Kennung geteilt.
+- Nicht belegte Unicode-Stellen, die Browser unsichtbar darstellen (U+2065, U+FFF0–U+FFF8 und der Bereich U+E0000–U+E0FFF außer den Tag-Zeichen der Flaggen und den Variantenselektoren), sind in Gruppennamen nicht mehr erlaubt und zählen beim Vergleich nicht. Mit ihnen ließ sich die Namenssperre noch umgehen.
+- Auf MySQL und MariaDB fand der Vergleich benutzerdefinierte Gruppen mit großen Umlauten nicht („Ärzte“): PHP verkleinerte nur ASCII, die Datenbank alle Buchstaben. Beide Seiten verkleinert jetzt die Datenbank.
 
 ### Behoben
 - Die Namensprüfung fragt die übrigen Gruppenquellen begrenzt ab: höchstens 200 Treffer je Quelle wie im Freigabedialog, dazu die gleichnamige Kennung direkt. In 1.0.13 blätterte sie bei LDAP durch alle Treffer.
 - Umbenennen per WebDAV mit einem Wert, der kein Text ist, ergibt 422 statt eines Serverfehlers.
+- Eine ältere Gruppe mit Leerzeichen am Ende („Team “) lässt sich wieder in „Team“ umbenennen; die Namensprüfung fand dabei die Gruppe selbst. Escape oder Verlassen des Felds ohne Änderung benennt sie nicht mehr um.
 
 ## [1.0.13] - 2026-12-08
 

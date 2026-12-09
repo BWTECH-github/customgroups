@@ -115,7 +115,9 @@
 
 			// TODO: spinner
 			var oldName = model.get('displayName');
-			if (newName && newName !== oldName) {
+			// Ältere Namen können Leerraum am Rand tragen; das Feld kürzt ihn,
+			// Escape oder Verlassen ohne Änderung benennt deshalb nicht um
+			if (newName && newName !== (oldName || '').trim()) {
 				// set it temporarily, it will be re-rendered after finished saving
 				$displayName.find('.group-display-name').text(newName);
 				// TODO: lock row during save
